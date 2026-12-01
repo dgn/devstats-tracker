@@ -15,6 +15,7 @@ meant as a little nudge to remind you to triage issues and review PRs.
 
 ```sh
 make install
+mkdir -p ~/.config/devstats-tracker
 cp dist/config.example.yaml ~/.config/devstats-tracker/config.yaml
 systemctl --user enable --now devstats-tracker.service
 ```
