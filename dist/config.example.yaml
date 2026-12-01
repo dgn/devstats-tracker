@@ -1,0 +1,38 @@
+# ~/.config/devstats-tracker/config.yaml
+# repoGlob, events and thresholds are required; menu is optional.
+# Also read from ~/.config/devstats-tracker if that is a file, or -config PATH.
+
+# Repos to count, matched against owner/repo with path.Match.
+# A bare owner ("istio") expands to "istio/*". Alternate globs with "|",
+# e.g. "istio/*|kubernetes-sigs/*".
+repoGlob: "istio/*"
+
+# Optional: branches to scan for commits that GitHub's commit search misses.
+# search/commits only indexes the default branch, so backports to release
+# branches are otherwise invisible. A "|"-separated list of path.Match globs
+# matched against branch names. Leave it unset to disable branch scanning.
+branchGlob: "master|release-*"
+
+# Event types that count. Required: there is no default, so this list must be
+# present. The set below is the DevStats-style default.
+events:
+  - PushEvent
+  - PullRequestEvent
+  - IssuesEvent
+  - PullRequestReviewEvent
+  - CommitCommentEvent
+  - IssueCommentEvent
+  - PullRequestReviewCommentEvent
+
+# Minimum count -> badge background color (highest reached minimum wins).
+# A minimum of 0 is required.
+thresholds:
+  10: "#2e7d32"   # green
+  5:  "#ffd60a"   # yellow
+  1:  "#ef6c00"   # orange
+  0:  "#c62828"   # red
+
+# Optional context-menu entries, opened with xdg-open.
+menu:
+  Triage Issues: "https://github.com/istio/istio/issues"
+  Review PRs: "https://github.com/istio/istio/pulls/review-requested/@me"

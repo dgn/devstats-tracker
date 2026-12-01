@@ -1,0 +1,20 @@
+[Unit]
+Description=Daily GitHub contribution tray counter
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=@BINDIR@/devstats-tracker
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=graphical-session.target
