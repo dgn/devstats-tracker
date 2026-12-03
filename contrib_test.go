@@ -39,6 +39,11 @@ func TestDeliveringPushEvent(t *testing.T) {
 	}
 }
 
+func webFlow(c apiCommit) apiCommit {
+	c.Commit.Committer.Email = "noreply@github.com"
+	return c
+}
+
 func TestCommitByUser(t *testing.T) {
 	user := func(login string) *apiUser { return &apiUser{Login: login} }
 	tests := []struct {
@@ -46,10 +51,13 @@ func TestCommitByUser(t *testing.T) {
 		commit apiCommit
 		want   bool
 	}{
-		{"author", apiCommit{Author: user("dgn"), Committer: user("web-flow")}, true},
+		{"author, GitHub committed", webFlow(apiCommit{Author: user("dgn"), Committer: user("web-flow")}), true},
+		{"author, GitHub committed (GraphQL: no user)", webFlow(apiCommit{Author: user("dgn")}), true},
 		{"committer", apiCommit{Author: user("someone"), Committer: user("dgn")}, true},
-		{"case-insensitive", apiCommit{Author: user("DGN")}, true},
-		{"neither", apiCommit{Author: user("someone"), Committer: user("web-flow")}, false},
+		{"case-insensitive", webFlow(apiCommit{Author: user("DGN")}), true},
+		{"author, committed by someone else", apiCommit{Author: user("dgn"), Committer: user("someone")}, false},
+		{"author, unknown committer", apiCommit{Author: user("dgn")}, false},
+		{"neither", webFlow(apiCommit{Author: user("someone"), Committer: user("web-flow")}), false},
 		{"nil users", apiCommit{}, false},
 	}
 	for _, tt := range tests {
@@ -196,7 +204,7 @@ case "$*" in
   cat <<'JSON'
 {"data":{"repository":{
   "b0":{"target":{"history":{"pageInfo":{"hasNextPage":false},"nodes":[
-    {"oid":"aaa","author":{"user":{"login":"dgn"}},"committer":{"user":{"login":"web-flow"}}}]}}},
+    {"oid":"aaa","author":{"user":{"login":"dgn"}},"committer":{"user":null,"email":"noreply@github.com"}}]}}},
   "b1":{"target":{"history":{"pageInfo":{"hasNextPage":false},"nodes":[
     {"oid":"bbb","author":{"user":{"login":"someone"}},"committer":{"user":{"login":"DGN"}}}]}}},
   "b2":{"target":{"history":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}
@@ -204,7 +212,7 @@ case "$*" in
 JSON
   ;;
 *)
-  printf '[[{"sha":"ccc","author":{"login":"dgn"},"committer":{"login":"web-flow"}}]]'
+  printf '[[{"sha":"ccc","author":{"login":"dgn"},"committer":{"login":"web-flow"},"commit":{"committer":{"email":"noreply@github.com"}}}]]'
   ;;
 esac
 `

@@ -45,7 +45,8 @@ type Event struct {
 }
 
 type searchCommit struct {
-	SHA        string `json:"sha"`
+	SHA        string    `json:"sha"`
+	Commit     gitCommit `json:"commit"`
 	Repository struct {
 		FullName string `json:"full_name"`
 	} `json:"repository"`
@@ -425,6 +426,9 @@ func searchCommits(ctx context.Context, cfg Config, day string) ([]commitRef, []
 			if !repoMatches(cfg.RepoGlob, it.Repository.FullName) {
 				continue
 			}
+			if r.qualifier == "author" && !it.Commit.webFlow() {
+				continue
+			}
 			repoSet[it.Repository.FullName] = struct{}{}
 			key := it.SHA + "\t" + it.Repository.FullName
 			if _, ok := seen[key]; ok {
@@ -548,9 +552,23 @@ type apiUser struct {
 }
 
 type apiCommit struct {
-	SHA       string   `json:"sha"`
-	Author    *apiUser `json:"author"`
-	Committer *apiUser `json:"committer"`
+	SHA       string    `json:"sha"`
+	Author    *apiUser  `json:"author"`
+	Committer *apiUser  `json:"committer"`
+	Commit    gitCommit `json:"commit"`
+}
+
+type gitCommit struct {
+	Committer struct {
+		Email string `json:"email"`
+	} `json:"committer"`
+}
+
+// webFlow reports whether GitHub committed it (merges in the UI or by bots
+// through the API). DevStats checks the email too: GraphQL resolves no user
+// for it, REST calls it web-flow.
+func (c gitCommit) webFlow() bool {
+	return strings.EqualFold(c.Committer.Email, "noreply@github.com")
 }
 
 type branchTip struct {
@@ -558,11 +576,13 @@ type branchTip struct {
 	CommittedDate time.Time
 }
 
+// commitByUser mirrors who DevStats credits for a commit no recorded push
+// claims: the committer, or the author when GitHub committed it.
 func commitByUser(c apiCommit, login string) bool {
-	if c.Author != nil && strings.EqualFold(c.Author.Login, login) {
+	if c.Committer != nil && strings.EqualFold(c.Committer.Login, login) {
 		return true
 	}
-	return c.Committer != nil && strings.EqualFold(c.Committer.Login, login)
+	return c.Commit.webFlow() && c.Author != nil && strings.EqualFold(c.Author.Login, login)
 }
 
 // fetchBranchTips lists branches and their tip commit dates via GraphQL.
@@ -623,7 +643,8 @@ func fetchBranchCommits(ctx context.Context, cfg Config, repo, branch string, da
 }
 
 type gqlActor struct {
-	User *apiUser `json:"user"`
+	User  *apiUser `json:"user"`
+	Email string   `json:"email"`
 }
 
 type gqlCommit struct {
@@ -658,7 +679,7 @@ func fetchBranchCommitsBatch(ctx context.Context, cfg Config, repo string, branc
 	for i := range branches {
 		fmt.Fprintf(&q, `b%d:ref(qualifiedName:$b%d){target{... on Commit{`+
 			`history(since:$since,until:$until,first:100){`+
-			`pageInfo{hasNextPage} nodes{oid author{user{login}} committer{user{login}}}}}}}`, i, i)
+			`pageInfo{hasNextPage} nodes{oid author{user{login}} committer{user{login} email}}}}}}`, i, i)
 	}
 	q.WriteString("}}")
 
@@ -723,6 +744,7 @@ func fetchBranchCommitsBatch(ctx context.Context, cfg Config, repo string, branc
 			}
 			if n.Committer != nil {
 				c.Committer = n.Committer.User
+				c.Commit.Committer.Email = n.Committer.Email
 			}
 			commits = append(commits, c)
 		}

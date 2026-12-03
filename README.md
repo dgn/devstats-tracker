@@ -30,3 +30,15 @@ any open source project that hosts code on GitHub.
 You can change which repositories & branches to scan, which events to count, the
 background colors and the contribution thresholds for each of them. Check out
 [`dist/config.example.yaml`](./dist/config.example.yaml) to see all options.
+
+## Differences from DevStats
+
+The count can differ from what DevStats reports for the same day:
+
+- **Bot-merged commits.** DevStats credits a commit to whoever pushed it. When a bot
+  merges your PR and DevStats records that push, the bot gets the contribution;
+  when it misses the push, it credits you. Which one happens can't be seen from
+  GitHub's API, so the tracker always credits you and may count one or two more
+  than DevStats on days your PRs were merged by a bot.
+- **Timing.** DevStats syncs a few times a day and may still change a day's numbers
+  for a day or two afterwards, as it backfills pushes it received late.
