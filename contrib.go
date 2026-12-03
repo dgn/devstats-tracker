@@ -359,44 +359,38 @@ func assembleCounts(res *Result, cfg Config, todays []Event, commits []commitRef
 }
 
 func fetchUserEvents(ctx context.Context, cfg Config, day string) ([]Event, error) {
-	return fetchEventPages(ctx, cfg, "/users/"+cfg.Login+"/events", day)
+	return fetchEventPages(ctx, cfg, "/users/"+cfg.Login+"/events")
 }
 
 func fetchRepoEvents(ctx context.Context, cfg Config, repo, day string) ([]Event, error) {
-	return fetchEventPages(ctx, cfg, "/repos/"+repo+"/events", day)
+	return fetchEventPages(ctx, cfg, "/repos/"+repo+"/events")
 }
 
-// fetchEventPages walks a newest-first event feed one page at a time, stopping
-// once it reaches events older than day. Nothing older can affect the count:
-// pushes delivering day's commits cannot predate those commits. The feeds are
-// capped at 300 events, i.e. three pages of 100.
-func fetchEventPages(ctx context.Context, cfg Config, path, day string) ([]Event, error) {
+// fetchEventPages reads the whole feed (GitHub serves at most 300 events). The
+// feed has no reliable order and events can arrive days late, so no page can
+// prove the rest holds nothing from the day we count.
+func fetchEventPages(ctx context.Context, cfg Config, path string) ([]Event, error) {
+	out, err := gh(ctx, cfg.GhBin, "api", "-X", "GET", "--paginate", "--slurp", path+"?per_page=100")
+	if err != nil {
+		return nil, err
+	}
+	var pages [][]Event
+	if err := json.Unmarshal(out, &pages); err != nil {
+		return nil, fmt.Errorf("decode events: %w", err)
+	}
 	var events []Event
-	for page := 1; page <= 3; page++ {
-		out, err := gh(ctx, cfg.GhBin, "api", "-X", "GET",
-			fmt.Sprintf("%s?per_page=100&page=%d", path, page))
-		if err != nil {
-			return nil, err
-		}
-		var pageEvents []Event
-		if err := json.Unmarshal(out, &pageEvents); err != nil {
-			return nil, fmt.Errorf("decode events: %w", err)
-		}
-		events = append(events, pageEvents...)
-		if len(pageEvents) < 100 || oldestBefore(pageEvents, day) {
-			break
+	seen := make(map[string]struct{})
+	for _, page := range pages {
+		for _, e := range page {
+			// The feed shifts as events arrive, repeating events across pages.
+			if _, ok := seen[e.ID]; ok {
+				continue
+			}
+			seen[e.ID] = struct{}{}
+			events = append(events, e)
 		}
 	}
 	return events, nil
-}
-
-// oldestBefore reports whether the oldest event in a newest-first page predates day.
-func oldestBefore(events []Event, day string) bool {
-	if len(events) == 0 {
-		return true
-	}
-	oldest := events[len(events)-1].CreatedAt
-	return len(oldest) >= 10 && oldest[:10] < day
 }
 
 // searchCommits returns unique (sha, repo) commits authored or committed on day

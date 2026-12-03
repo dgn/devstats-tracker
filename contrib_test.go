@@ -150,52 +150,37 @@ func TestAssembleCountsWarnsOnTruncatedPush(t *testing.T) {
 	}
 }
 
-func TestOldestBefore(t *testing.T) {
-	if !oldestBefore([]Event{{CreatedAt: "2026-11-29T23:59:59Z"}}, "2026-11-30") {
-		t.Error("expected a page ending before day to stop pagination")
-	}
-	if oldestBefore([]Event{{CreatedAt: "2026-11-30T00:00:00Z"}}, "2026-11-30") {
-		t.Error("expected a page still on day to continue pagination")
-	}
-	if !oldestBefore(nil, "2026-11-30") {
-		t.Error("expected an empty page to stop pagination")
-	}
-}
-
-// A full first page that already reaches back past day must not fetch page 2.
-func TestFetchEventPagesStopsAtDay(t *testing.T) {
+// Pages repeat events as the feed shifts; each event must be kept once.
+func TestFetchEventPagesReadsAllPages(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "requests")
 	t.Setenv("FAKE_GH_MARKER", marker)
 	script := filepath.Join(dir, "gh")
 	body := `#!/bin/sh
 echo "$*" >> "$FAKE_GH_MARKER"
-printf '['
-i=0
-while [ "$i" -lt 100 ]; do
-  [ "$i" -gt 0 ] && printf ','
-  printf '{"id":"%s","created_at":"2026-11-29T00:00:00Z"}' "$i"
-  i=$((i+1))
-done
-printf ']'
+echo '[[{"id":"a","created_at":"2026-11-30T09:01:15Z"},{"id":"b","created_at":"2026-11-27T23:22:26Z"}],[{"id":"b","created_at":"2026-11-27T23:22:26Z"},{"id":"c","created_at":"2026-11-30T09:00:35Z"}]]'
 `
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	evs, err := fetchEventPages(context.Background(), Config{GhBin: script}, "/users/x/events", "2026-11-30")
+	evs, err := fetchEventPages(context.Background(), Config{GhBin: script}, "/users/x/events")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(evs) != 100 {
-		t.Errorf("events = %d, want 100", len(evs))
+	var ids []string
+	for _, e := range evs {
+		ids = append(ids, e.ID)
+	}
+	if got, want := strings.Join(ids, ","), "a,b,c"; got != want {
+		t.Errorf("event IDs = %s, want %s", got, want)
 	}
 	reqs, err := os.ReadFile(marker)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(reqs), "\n"); n != 1 {
-		t.Errorf("made %d request(s), want 1: %q", n, reqs)
+	if !strings.Contains(string(reqs), "--paginate") {
+		t.Errorf("request %q does not paginate", reqs)
 	}
 }
 
